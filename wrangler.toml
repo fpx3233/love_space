@@ -3,18 +3,11 @@ name = "love-space"
 compatibility_date = "2025-11-01"
 pages_build_output_dir = "public"
 
-# 线上绑定请优先在 Cloudflare 控制台 Settings → Bindings 里添加：
-#   D1 变量名 DB    → 选择 love-space 数据库
-#   R2 变量名 BUCKET → 选择 love-space-media
-#
-# 只有需要用 `wrangler pages dev` 本地调试时，才取消下面两段的注释，
-# 并把 database_id 换成自己的 D1 ID：
-#
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "love-space"
-# database_id = "REPLACE-WITH-YOUR-D1-ID"
-#
-# [[r2_buckets]]
-# binding = "BUCKET"
-# bucket_name = "love-space-media"
+[[d1_databases]]
+binding = "DB"
+database_name = "love-space"
+database_id = "9362eeee-6cb7-4a99-83cf-e59f1f6ad5b1"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "love-space-media"

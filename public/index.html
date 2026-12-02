@@ -113,6 +113,10 @@ button{cursor:pointer;border:0;background:none}
 .sec-head h2::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:linear-gradient(135deg,#f7b4c5,#e2829c);margin-right:9px;vertical-align:middle;box-shadow:0 0 0 4px rgba(240,175,193,.22)}
 .sec-head p{font-size:12.5px;color:var(--sub);margin-top:4px}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.head-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.sort-toggle{display:flex;align-items:center;border:1px solid rgba(214,164,186,.45);border-radius:999px;overflow:hidden;background:rgba(255,255,255,.55)}
+.sort-toggle button{font-size:11px;line-height:1;padding:6px 11px;color:#a98d9a;transition:.2s;white-space:nowrap}
+.sort-toggle button.active{background:linear-gradient(135deg,#f7c3d1,#eca4ba);color:#fff}
 .card-head .disp{font-size:19px}
 .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
@@ -649,7 +653,13 @@ body.locked{overflow:hidden}
           <p class="eyebrow">Our Days</p>
           <h2 class="disp">我们之间</h2>
         </div>
-        <button class="btn ghost sm" data-action="add-anniv">＋ 添加</button>
+        <div class="head-actions">
+          <div class="sort-toggle" role="group" aria-label="纪念日排序">
+            <button data-action="sort-anniv" data-order="asc" class="active">正序</button>
+            <button data-action="sort-anniv" data-order="desc">倒序</button>
+          </div>
+          <button class="btn ghost sm" data-action="add-anniv">＋ 添加</button>
+        </div>
       </div>
       <div class="anniv-grid" id="annivGrid"></div>
       <p class="side-note">重要的日子，值得一直被记得</p>
@@ -941,9 +951,9 @@ function defaultState(){
     me:'小冰冰',
     names:['小冰冰','杉杉姐姐'],
     anniversaries:[
-      {id:'a1',title:'在一起的日子',date:'2026-11-17',repeat:'year'},
-      {id:'a2',title:'第一次见面',date:'2026-08-20',repeat:'year'},
-      {id:'a3',title:'第一次一起旅行',date:'2026-11-22',repeat:'none'}
+      {id:'a1',title:'在一起的日子',date:'2026-11-17'},
+      {id:'a2',title:'第一次见面',date:'2026-08-20'},
+      {id:'a3',title:'第一次一起旅行',date:'2026-11-22'}
     ],
     avatars:{},
     albums:[],
@@ -992,6 +1002,7 @@ function loadState(){
 }
 let state=loadState();
 let avatarTarget=null;
+let annivSort=(()=>{ try{ return localStorage.getItem('love_space_anniv_sort')==='desc'?'desc':'asc'; }catch(e){ return 'asc'; } })();
 const IMG={};
 
 /* ================= 云端同步（Cloudflare D1 + R2） ================= */
@@ -1233,13 +1244,17 @@ function renderIdentity(){
 
 function renderAnniv(){
   const grid=$('#annivGrid');
+  $$('[data-action="sort-anniv"]').forEach(b=>b.classList.toggle('active',b.dataset.order===annivSort));
   if(!state.anniversaries.length){
     grid.innerHTML=`<div class="empty-box" style="grid-column:1/-1;padding:26px 16px"><span class="ico">🎀</span>还没有纪念日<br>添加第一个属于你们的日子</div>`;
     return;
   }
-  grid.innerHTML=state.anniversaries.map(a=>{
-    const d=parseDate(a.date);
-    const dateText=a.repeat==='year'?`每年 ${d.getMonth()+1} 月 ${d.getDate()} 日`:`${fmtDate(a.date)} · 仅此一次`;
+  const list=state.anniversaries.slice().sort((a,b)=>{
+    const da=parseDate(a.date).getTime(), db=parseDate(b.date).getTime();
+    return annivSort==='desc' ? db-da : da-db;
+  });
+  grid.innerHTML=list.map(a=>{
+    const dateText=fmtDate(a.date);
     return `<div class="anniv">
       <div class="anniv-ico">${annivEmoji(a.title)}</div>
       <div class="anniv-body">
@@ -1591,12 +1606,6 @@ function openAnnivForm(id){
     <p class="modal-desc">填好名称和日期，就会出现在「我们之间」里。</p>
     <div class="field"><label>名称</label><input id="fTitle" maxlength="18" value="${a?esc(a.title):''}" placeholder="比如：第一次见面"></div>
     <div class="field"><label>日期</label><input type="date" id="fDate" value="${a?esc(a.date):todayKey()}"></div>
-    <div class="field"><label>重复方式</label>
-      <select id="fRepeat">
-        <option value="year"${a&&a.repeat==='year'?' selected':''}>每年重复（生日 / 纪念日）</option>
-        <option value="none"${a&&a.repeat==='none'?' selected':''}>仅此一次</option>
-      </select>
-    </div>
     <div class="modal-actions">
       <button class="btn ghost" data-action="modal-close">取消</button>
       <button class="btn primary" data-action="save-anniv" data-id="${a?a.id:''}">保存</button>
@@ -1662,17 +1671,22 @@ function handleAction(action,ds){
     /* 纪念日 */
     case 'add-anniv': openAnnivForm(null); break;
     case 'edit-anniv': openAnnivForm(ds.id); break;
+    case 'sort-anniv': {
+      annivSort=ds.order==='desc'?'desc':'asc';
+      try{ localStorage.setItem('love_space_anniv_sort',annivSort); }catch(e){}
+      renderAnniv();
+      break;
+    }
     case 'save-anniv': {
       const title=$('#fTitle').value.trim();
       const date=$('#fDate').value;
-      const repeat=$('#fRepeat').value;
       if(!title){ toast('给这个日子起个名字吧'); return; }
       if(!date){ toast('选一个日期吧'); return; }
       if(ds.id){
         const a=state.anniversaries.find(x=>x.id===ds.id);
-        if(a){ a.title=title; a.date=date; a.repeat=repeat; }
+        if(a){ a.title=title; a.date=date; }
       }else{
-        state.anniversaries.push({id:'a_'+uid(),title:title,date:date,repeat:repeat});
+        state.anniversaries.push({id:'a_'+uid(),title:title,date:date});
       }
       save(); renderAnniv(); closeModal(); toast('已保存 · 重要的日子 +1');
       break;

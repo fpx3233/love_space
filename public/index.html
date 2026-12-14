@@ -177,6 +177,36 @@ button{cursor:pointer;border:0;background:none}
 .lb-wave{position:absolute;top:0;bottom:0;left:0;right:0;z-index:1;pointer-events:none}
 .lb-wave svg{width:100%;height:100%;display:block}
 
+/* ===== 横幅横屏全屏（手机端点击放大） ===== */
+.lb-zoom{position:fixed;inset:0;z-index:400;display:none;background:
+  radial-gradient(70% 130% at 4% 8%, rgba(255,246,231,.95) 0%, rgba(255,255,255,0) 62%),
+  radial-gradient(70% 130% at 97% 92%, rgba(255,231,241,.92) 0%, rgba(255,255,255,0) 64%),
+  linear-gradient(115deg,#fffaf0 0%,#fff5f3 48%,#fdf1f8 100%)}
+.lb-zoom.open{display:flex;align-items:center;justify-content:center}
+.lb-zoom-stage{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.love-banner.lb-full{width:100%;height:100%;border:0;border-radius:0;box-shadow:none;
+  padding:0 calc(var(--lbh,320px)*.085);gap:calc(var(--lbh,320px)*.03)}
+.love-banner.lb-full.lb-rot{width:100vh;height:100vw;flex:none;transform:rotate(90deg)}
+.love-banner.lb-full::before,.love-banner.lb-full::after{opacity:.35}
+.love-banner.lb-full .lb-side{gap:calc(var(--lbh,320px)*.032)}
+.love-banner.lb-full .lb-avatar{width:calc(var(--lbh,320px)*.42);height:calc(var(--lbh,320px)*.42);padding:calc(var(--lbh,320px)*.014)}
+.love-banner.lb-full .lb-photo{font-size:calc(var(--lbh,320px)*.085)}
+.love-banner.lb-full .lb-name{font-size:calc(var(--lbh,320px)*.05);letter-spacing:.2em}
+.love-banner.lb-full .lb-eyebrow{font-size:calc(var(--lbh,320px)*.055);letter-spacing:.46em;text-indent:.46em}
+.love-banner.lb-full .lb-days{margin-top:calc(var(--lbh,320px)*.022)}
+.love-banner.lb-full .lb-days span{font-size:calc(var(--lbh,320px)*.30)}
+.love-banner.lb-full .lb-days small{font-size:calc(var(--lbh,320px)*.09)}
+.love-banner.lb-full .lb-heart{margin:calc(var(--lbh,320px)*.05) 0 0}
+.love-banner.lb-full .lb-heart svg{width:calc(var(--lbh,320px)*.115);height:auto}
+.love-banner.lb-full .lb-wave path{stroke-width:3}
+.lb-zoom-ui{position:absolute;top:calc(env(safe-area-inset-top,0px) + 14px);right:16px;display:flex;align-items:center;gap:10px;z-index:3}
+.lb-zoom-tip{font-size:11px;color:#b79da9;letter-spacing:.1em}
+.lb-zoom-close{width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.82);
+  border:1px solid rgba(240,190,205,.6);color:#b6798d;font-size:12px;line-height:1;
+  display:grid;place-items:center;box-shadow:0 6px 16px rgba(200,150,170,.2)}
+body.lb-lock{overflow:hidden}
+
+
 /* 我们之间 */
 .anniv-card{margin-top:18px}
 .anniv-card .card-head{margin-bottom:14px}
@@ -758,6 +788,13 @@ body.locked{overflow:hidden}
   <p class="foot-time" id="footTime">2026年12月01日 21：44：25</p>
 </footer>
 
+<div class="lb-zoom" id="lbZoom" aria-hidden="true">
+  <div class="lb-zoom-stage" id="lbZoomStage"></div>
+  <div class="lb-zoom-ui">
+    <span class="lb-zoom-tip">点右上角 ✕ 退出</span>
+    <button class="lb-zoom-close" id="lbZoomClose" aria-label="退出全屏">✕</button>
+  </div>
+</div>
 <div class="mask" id="mask"><div class="modal" id="modalBox"></div></div>
 <input type="file" id="avatarFiles" accept="image/*" hidden>
 <div class="toast" id="toast"></div>
@@ -899,6 +936,12 @@ function renderBanner(){
   if(R) R.outerHTML=lbSideHTML(state.names[1]||'你').replace('class="lb-side"','class="lb-side" id="lbRight"');
 }
 
+let lbFullOn=false, lbAnchor=null;
+function lbRect(el,root){
+  let x=0,y=0,cur=el,guard=0;
+  while(cur&&cur!==root&&guard++<16){ x+=cur.offsetLeft; y+=cur.offsetTop; cur=cur.offsetParent; }
+  return {l:x,t:y,r:x+el.offsetWidth,b:y+el.offsetHeight,w:el.offsetWidth,h:el.offsetHeight};
+}
 /* 横幅心电图曲线：左右两段折线，从两侧头像连到天数两侧 */
 function drawBannerWave(){
   const banner=$('.love-banner'), svg=$('#lbWaveSvg'), path=$('#lbWavePath');
@@ -907,15 +950,24 @@ function drawBannerWave(){
   const w=banner.clientWidth, h=banner.clientHeight;
   if(w<240||h<70) return;
   svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
-  const box=banner.getBoundingClientRect();
   const lAv=L.querySelector('.lb-avatar')||L, rAv=R.querySelector('.lb-avatar')||R;
-  const lb=lAv.getBoundingClientRect(), rb=rAv.getBoundingClientRect();
-  const lEdge=lb.right-box.left-8, rEdge=rb.left-box.left+8;
-  const midBox=mid.getBoundingClientRect();
-  const ml=midBox.left-box.left, mr=midBox.right-box.left;
-  const daysBox=days.getBoundingClientRect();
-  const base=Math.min(h-14,daysBox.bottom-box.top+14);
-  const amp=Math.min(h*0.2,42);
+  let lEdge,rEdge,ml,mr,base;
+  if(lbFullOn){
+    /* 全屏态整块被旋转过，getBoundingClientRect 会给出旋转后的外接矩形，
+       这里改用 offset 累加得到未变换的局部坐标 */
+    const la=lbRect(lAv,banner), ra=lbRect(rAv,banner), mb=lbRect(mid,banner), db=lbRect(days,banner);
+    lEdge=la.r-8; rEdge=ra.l+8; ml=mb.l; mr=mb.r;
+    base=Math.min(h-18,db.b+16);
+  }else{
+    const box=banner.getBoundingClientRect();
+    const lb=lAv.getBoundingClientRect(), rb=rAv.getBoundingClientRect();
+    lEdge=lb.right-box.left-8; rEdge=rb.left-box.left+8;
+    const midBox=mid.getBoundingClientRect();
+    ml=midBox.left-box.left; mr=midBox.right-box.left;
+    const daysBox=days.getBoundingClientRect();
+    base=Math.min(h-14,daysBox.bottom-box.top+14);
+  }
+  const amp=Math.min(h*(lbFullOn?0.13:0.2),lbFullOn?46:42);
   const segs=[[lEdge,ml-16],[mr+16,rEdge]];
   const pts=[[0,0],[.15,0],[.21,.1],[.3,.1],[.34,1],[.44,-.8],[.55,.74],[.64,.12],[.75,.12],[.81,0],[1,0]];
   let d='';
@@ -933,6 +985,61 @@ function queueWave(){
   clearTimeout(waveTimer);
   waveTimer=setTimeout(drawBannerWave,120);
 }
+
+/* ===== 手机端：点击「我们 / XX天」看板 → 横屏全屏 ===== */
+function lbMobile(){
+  try{ return (window.matchMedia('(pointer:coarse)').matches&&window.innerWidth<=1024)||window.innerWidth<=820; }
+  catch(e){ return window.innerWidth<=820; }
+}
+function lbSyncSize(){
+  const b=$('.love-banner'); if(!b||!lbFullOn) return;
+  b.style.setProperty('--lbh',b.clientHeight+'px');
+  b.classList.toggle('lb-rot',window.innerHeight>window.innerWidth);
+}
+function openLbFull(){
+  const b=$('.love-banner'), zoom=$('#lbZoom'), stage=$('#lbZoomStage');
+  if(!b||!zoom||!stage||lbFullOn) return;
+  lbAnchor={parent:b.parentNode,next:b.nextSibling};
+  lbFullOn=true;
+  zoom.classList.add('open'); zoom.setAttribute('aria-hidden','false');
+  b.classList.add('lb-full');
+  stage.appendChild(b);
+  document.body.classList.add('lb-lock');
+  lbSyncSize();
+  requestAnimationFrame(()=>{ lbSyncSize(); drawBannerWave(); });
+  try{ if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{}); }catch(e){}
+  try{ if(screen.orientation&&screen.orientation.lock) screen.orientation.lock('landscape').catch(()=>{}); }catch(e){}
+}
+function closeLbFull(){
+  const b=$('.love-banner'), zoom=$('#lbZoom');
+  if(!b||!lbFullOn) return;
+  lbFullOn=false;
+  b.classList.remove('lb-full','lb-rot');
+  b.style.removeProperty('--lbh');
+  if(lbAnchor&&lbAnchor.parent){
+    const nx=(lbAnchor.next&&lbAnchor.next.parentNode===lbAnchor.parent)?lbAnchor.next:null;
+    lbAnchor.parent.insertBefore(b,nx);
+  }
+  lbAnchor=null;
+  if(zoom){ zoom.classList.remove('open'); zoom.setAttribute('aria-hidden','true'); }
+  document.body.classList.remove('lb-lock');
+  try{ if(screen.orientation&&screen.orientation.unlock) screen.orientation.unlock(); }catch(e){}
+  try{ if(document.fullscreenElement&&document.exitFullscreen) document.exitFullscreen().catch(()=>{}); }catch(e){}
+  setTimeout(drawBannerWave,70);
+}
+document.addEventListener('click',e=>{
+  const t=e.target;
+  if(!t||!t.closest) return;
+  if(t.closest('#lbZoomClose')){ closeLbFull(); return; }
+  if(!lbFullOn&&t.closest('.love-banner')&&lbMobile()) openLbFull();
+});
+document.addEventListener('fullscreenchange',()=>{ if(lbFullOn&&!document.fullscreenElement) closeLbFull(); });
+window.addEventListener('resize',()=>{ if(lbFullOn){ lbSyncSize(); queueWave(); } });
+window.addEventListener('orientationchange',()=>{
+  if(!lbFullOn) return;
+  setTimeout(()=>{ lbSyncSize(); drawBannerWave(); },240);
+});
+
 function annivEmoji(t){
   if(/生日/.test(t)) return '🎂';
   if(/旅行|出发|看海|海边/.test(t)) return '✈️';
